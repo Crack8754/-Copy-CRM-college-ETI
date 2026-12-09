@@ -1,5 +1,6 @@
 # Review before merging
 
-- Check the target branch.
+- Confirm that the pull request targets main.
 - Read the diff.
-- Record the test result.
+- For code changes, record the test command and its result.
+- For documentation-only changes, name the file or link checked manually and record the outcome.
