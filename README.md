@@ -317,3 +317,5 @@ GitHub Actions у `.github/workflows/ci.yml` перевіряє push і pull req
 Для push у master/staging, PR із forks і Dependabot CI тільки перевіряє форматування через `npx prettier --check .`; автоматичний запис у чужі гілки не виконується. Токен workflow має `contents: write` для запису коміту, але правила захисту гілок можуть забороняти push. Використовується звичайний push без force: нові зміни автора не перезаписуються.
 
 Після оновлення PR через `GITHUB_TOKEN` GitHub може вимагати схвалення нового запуску Actions: у PR потрібно натиснути **Approve workflows to run**, якщо з'явиться відповідний банер. Див. [документацію GitHub](https://docs.github.com/en/actions/concepts/security/github_token).
+
+Use Node.js 24 for the lab exercises.
