@@ -1,0 +1,12 @@
+node_modules
+.npm-cache
+.env
+.env.dev
+/dist
+.claude/
+
+# Developer tools and private configuration
+.vscode/
+.idea/
+.env.*
+!.env.example
