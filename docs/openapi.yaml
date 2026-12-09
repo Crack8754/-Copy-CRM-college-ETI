@@ -1,0 +1,3747 @@
+openapi: 3.0.3
+info:
+    title: CRM API
+    version: 0.3.0
+    description:
+        "Login/logout use UserAccount and JWT cookies. Handled API errors use { success: false,
+        message, details }. Unmatched routes retain the default Express 404 response. Public
+        self-registration is unavailable. Data is multi-tenant: every authenticated request is
+        limited to the company in the JWT, and records of other companies respond as not found."
+    license:
+        name: Proprietary
+servers:
+    - url: /api
+      description: API on the application origin
+tags:
+    - name: Events
+      description: Shared calendar events and participant scheduling
+    - name: Calendar
+      description: Calendar SSR page
+    - name: Auth
+      description: Account login and logout
+    - name: Employees
+      description: Employee profiles; authentication and operation-specific roles are required
+    - name: About Us
+      description: About Us records
+    - name: Hierarchy
+      description: Employee manager and subordinate relationships
+    - name: Projects
+      description: CRM projects
+    - name: Profile
+      description: The authenticated user's own profile
+    - name: Estimates
+      description: Estimate management and calculations
+paths:
+    /notifications:
+        get:
+            operationId: listNotifications
+            tags:
+                - Notifications
+            summary: List personal notifications, newest first
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: page
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000000
+                      default: 1
+                - name: limit
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 25
+            responses:
+                "200":
+                    description: List personal notifications, newest first
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - page
+                                    - limit
+                                    - hasNext
+                                    - notifications
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    page:
+                                        type: integer
+                                        minimum: 0
+                                    limit:
+                                        type: integer
+                                        minimum: 0
+                                    hasNext:
+                                        type: boolean
+                                    notifications:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/InAppNotification"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /notifications/unread-count:
+        get:
+            operationId: countUnreadNotifications
+            tags:
+                - Notifications
+            summary: Count all unread notifications for the signed-in account
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Count all unread notifications for the signed-in account
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - unreadCount
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    unreadCount:
+                                        type: integer
+                                        minimum: 0
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+    /notifications/{id}/read:
+        patch:
+            operationId: markNotificationRead
+            tags:
+                - Notifications
+            summary: Mark one personal notification as read
+            security:
+                - cookieAuth: []
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Mark one personal notification as read
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - notification
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    notification:
+                                        $ref: "#/components/schemas/InAppNotification"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /notifications/read-all:
+        patch:
+            operationId: markAllNotificationsRead
+            tags:
+                - Notifications
+            summary: Mark all unread personal notifications as read
+            security:
+                - cookieAuth: []
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Mark all unread personal notifications as read
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - updatedCount
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    updatedCount:
+                                        type: integer
+                                        minimum: 0
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+    /teams:
+        get:
+            operationId: listTeams
+            summary: List company teams with their active member counts
+            tags:
+                - Teams
+            description: Available to all authenticated roles in the company.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: List company teams with their active member counts
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - teams
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    teams:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/TeamSummary"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+        post:
+            operationId: createTeam
+            summary: Create a team
+            tags:
+                - Teams
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "201":
+                    description: Create a team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - team
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    team:
+                                        $ref: "#/components/schemas/TeamSummary"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Duplicate name or membership.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                            additionalProperties: false
+    /teams/{id}:
+        get:
+            operationId: getTeam
+            summary: Get a company team
+            tags:
+                - Teams
+            description: Available to all authenticated roles in the company.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Get a company team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - team
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    team:
+                                        $ref: "#/components/schemas/TeamSummary"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        patch:
+            operationId: renameTeam
+            summary: Rename a team
+            tags:
+                - Teams
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Rename a team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - team
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    team:
+                                        $ref: "#/components/schemas/TeamSummary"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Duplicate name or membership.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 100
+                            additionalProperties: false
+        delete:
+            operationId: deleteTeam
+            summary: Delete a team and its memberships
+            tags:
+                - Teams
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Delete a team and its memberships
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /teams/{id}/members:
+        get:
+            operationId: listTeamMembers
+            summary: List active employees in a team
+            tags:
+                - Teams
+            description: Available to all authenticated roles in the company.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: List active employees in a team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - members
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    members:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/TeamMemberSummary"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        post:
+            operationId: addTeamMember
+            summary: Add an active employee to a team
+            tags:
+                - Teams
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "201":
+                    description: Add an active employee to a team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: Duplicate name or membership.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - employeeId
+                            properties:
+                                employeeId:
+                                    type: string
+                                    format: uuid
+                            additionalProperties: false
+    /teams/{id}/members/{employeeId}:
+        delete:
+            operationId: removeTeamMember
+            summary: Remove an employee from a team
+            tags:
+                - Teams
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: employeeId
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Remove an employee from a team
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /projects/{id}/teams:
+        post:
+            operationId: addTeamToProject
+            summary: Add the current team members to a project
+            tags:
+                - Projects
+            description: OWNER and MANAGER in the authenticated company. A trusted Origin is required.
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+                - name: Origin
+                  in: header
+                  required: true
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Add the current team members to a project
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - addedCount
+                                    - skipped
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    addedCount:
+                                        type: integer
+                                        minimum: 0
+                                    skipped:
+                                        type: array
+                                        items:
+                                            type: object
+                                            required:
+                                                - employeeId
+                                                - reason
+                                            properties:
+                                                employeeId:
+                                                    type: string
+                                                    format: uuid
+                                                reason:
+                                                    type: string
+                                                    enum:
+                                                        - ALREADY_MEMBER
+                                                        - DISMISSED
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required:
+                                - teamId
+                            properties:
+                                teamId:
+                                    type: string
+                                    format: uuid
+                            additionalProperties: false
+    /estimates:
+        get:
+            tags:
+                - Estimates
+            security:
+                - cookieAuth: []
+            operationId: listEstimates
+            summary: List paginated estimates
+            description: Returns a paginated list of estimates. Supports search by name, sorting by name or createdAt. Deleted estimates are excluded.
+            parameters:
+                - in: query
+                  name: page
+                  schema:
+                      type: integer
+                      minimum: 1
+                      default: 1
+                  description: Page number
+                - in: query
+                  name: pageSize
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 20
+                  description: Page size
+                - in: query
+                  name: search
+                  schema:
+                      type: string
+                  description: Partial match search on name (case-insensitive)
+                - in: query
+                  name: sortBy
+                  schema:
+                      type: string
+                      enum: [name, createdAt]
+                      default: createdAt
+                  description: Sort field
+                - in: query
+                  name: sortOrder
+                  schema:
+                      type: string
+                      enum: [asc, desc]
+                      default: desc
+                  description: Sort direction
+            responses:
+                "200":
+                    description: List of estimates with pagination metadata
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - estimates
+                                    - meta
+                                properties:
+                                    success:
+                                        type: boolean
+                                        example: true
+                                    estimates:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Estimate"
+                                    meta:
+                                        $ref: "#/components/schemas/EstimatePaginationMeta"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+        post:
+            tags:
+                - Estimates
+            security:
+                - cookieAuth: []
+            operationId: createEstimate
+            summary: Create estimate
+            description: Creates an estimate. Only OWNER and MANAGER can create estimates.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EstimateCreateRequest"
+            responses:
+                "201":
+                    description: Estimate created successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        example: true
+                                    message:
+                                        type: string
+                                        example: Estimate created successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /estimates/{id}:
+        get:
+            tags:
+                - Estimates
+            security:
+                - cookieAuth: []
+            operationId: getEstimateById
+            summary: Get estimate by ID
+            description: Retrieve an existing estimate by UUID. OWNER, MANAGER, HR, and EMPLOYEE (WORKER) have access.
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Estimate details
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        example: true
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/EstimateNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        patch:
+            tags:
+                - Estimates
+            security:
+                - cookieAuth: []
+            operationId: updateEstimate
+            summary: Update estimate
+            description: Update editable fields of an estimate. Only OWNER and MANAGER can update.
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EstimateUpdateRequest"
+            responses:
+                "200":
+                    description: Estimate updated successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - estimate
+                                properties:
+                                    success:
+                                        type: boolean
+                                        example: true
+                                    message:
+                                        type: string
+                                        example: Estimate updated successfully.
+                                    estimate:
+                                        $ref: "#/components/schemas/Estimate"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/EstimateNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+        delete:
+            tags:
+                - Estimates
+            security:
+                - cookieAuth: []
+            operationId: deleteEstimate
+            summary: Soft delete estimate
+            description: Soft deletes an estimate. Only OWNER and MANAGER can delete.
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      type: string
+                      format: uuid
+            responses:
+                "200":
+                    description: Estimate deleted successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        example: true
+                                    message:
+                                        type: string
+                                        example: Estimate deleted successfully.
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/EstimateNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+    /about-us:
+        get:
+            tags:
+                - About Us
+            operationId: getAboutUsRecords
+            summary: List About Us records
+            description: Available to every authenticated role.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: About Us records returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AboutUsListSuccess"
+                "401":
+                    $ref: "#/components/responses/AboutUsUnauthorized"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - About Us
+            operationId: createAboutUsRecord
+            summary: Create an About Us record
+            description: Only users with the OWNER role can create records.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/AboutUsInput"
+            responses:
+                "201":
+                    description: About Us record created.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AboutUsWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/AboutUsUnauthorized"
+                "403":
+                    $ref: "#/components/responses/AboutUsForbidden"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /about-us/{id}:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            tags:
+                - About Us
+            operationId: getAboutUsRecord
+            summary: Get an About Us record
+            description: Available to every authenticated role.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: About Us record returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AboutUsReadSuccess"
+                "401":
+                    $ref: "#/components/responses/AboutUsUnauthorized"
+                "404":
+                    $ref: "#/components/responses/AboutUsNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        patch:
+            tags:
+                - About Us
+            operationId: updateAboutUsRecord
+            summary: Update an About Us record
+            description: Only users with the OWNER role can update records. Supply at least one non-empty field.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/AboutUsUpdateInput"
+            responses:
+                "200":
+                    description: About Us record updated.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AboutUsWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/AboutUsUnauthorized"
+                "403":
+                    $ref: "#/components/responses/AboutUsForbidden"
+                "404":
+                    $ref: "#/components/responses/AboutUsNotFound"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        delete:
+            tags:
+                - About Us
+            operationId: deleteAboutUsRecord
+            summary: Delete an About Us record
+            description: Only users with the OWNER role can delete records.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: About Us record deleted.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/AboutUsUnauthorized"
+                "403":
+                    $ref: "#/components/responses/AboutUsForbidden"
+                "404":
+                    $ref: "#/components/responses/AboutUsNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /events:
+        get:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: listCalendarEvents
+            summary: Read events for a local date or UTC range
+            description:
+                All authenticated roles see all events. Use date plus timeZone, or from/to (inclusive
+                start, exclusive end). Returns overlapping events sorted by startsAt/id; no role
+                filters. Explicit ranges must be positive and no longer than 366 days; unknown query
+                parameters are rejected.
+            parameters:
+                - in: query
+                  name: date
+                  schema:
+                      type: string
+                      format: date
+                  example: 2026-10-26
+                - in: query
+                  name: from
+                  schema:
+                      type: string
+                      format: date-time
+                      description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                - in: query
+                  name: to
+                  schema:
+                      type: string
+                      format: date-time
+                      description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                - in: query
+                  name: timeZone
+                  schema:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                      example: Europe/Kyiv
+                      description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
+                      default: UTC
+                - in: query
+                  name: scope
+                  schema:
+                      type: string
+                      enum:
+                          - all
+                          - mine
+                      default: all
+                      description:
+                          all returns every event of the company; mine returns only events the caller
+                          authored or takes part in.
+            responses:
+                "200":
+                    description: Events returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventListSuccess"
+                            example:
+                                success: true
+                                events:
+                                    - id: 550e8400-e29b-41d4-a716-446655440010
+                                      ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                      type: MEETING
+                                      title: Planning
+                                      description: Sprint planning
+                                      startsAt: 2026-10-26T08:00:00.000Z
+                                      endsAt: 2026-10-26T09:00:00.000Z
+                                      timeZone: Europe/Kyiv
+                                      googleEventId: 550e8400e29b41d4a716446655440010
+                                      createdAt: 2026-10-26T07:00:00.000Z
+                                      updatedAt: 2026-10-26T07:00:00.000Z
+                                      participants:
+                                          - employee:
+                                                id: 550e8400-e29b-41d4-a716-446655440002
+                                                fullName: Olena Kovalenko
+                                                imageId: null
+                                                position: HR
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: createCalendarEvent
+            summary: Create an event for selected employees
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+                      format: uri
+                  example: http://localhost:3000
+                  description: Exact application origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically.
+            description:
+                Owner is the JWT UserAccount ID and cannot be supplied by clients. The creator is NOT
+                automatically a participant. Include their Employee ID explicitly to occupy their
+                time. At least one participant is required; employees need not have accounts.
+                Starts/ends are absolute instants and are checked within a single local day in
+                timeZone; an exclusive midnight end is allowed, an entire local day is not.
+                Conflicts are strict overlaps for any participant across every event type; adjoining
+                intervals are allowed. Serializable transactions prevent concurrent double-booking.
+                Room Booking is out of scope.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EventCreateInput"
+                        example:
+                            type: MEETING
+                            title: Planning
+                            description: Sprint planning
+                            startsAt: 2026-10-26T08:00:00.000Z
+                            endsAt: 2026-10-26T09:00:00.000Z
+                            timeZone: Europe/Kyiv
+                            participantIds:
+                                - 550e8400-e29b-41d4-a716-446655440002
+            responses:
+                "201":
+                    description: Event created successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventWriteSuccess"
+                            example:
+                                success: true
+                                message: Event created successfully.
+                                event:
+                                    id: 550e8400-e29b-41d4-a716-446655440010
+                                    ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                    type: MEETING
+                                    title: Planning
+                                    description: Sprint planning
+                                    startsAt: 2026-10-26T08:00:00.000Z
+                                    endsAt: 2026-10-26T09:00:00.000Z
+                                    timeZone: Europe/Kyiv
+                                    googleEventId: 550e8400e29b41d4a716446655440010
+                                    createdAt: 2026-10-26T07:00:00.000Z
+                                    updatedAt: 2026-10-26T07:00:00.000Z
+                                    participants:
+                                        - employee:
+                                              id: 550e8400-e29b-41d4-a716-446655440002
+                                              fullName: Olena Kovalenko
+                                              imageId: null
+                                              position: HR
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EventForbidden"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "409":
+                    $ref: "#/components/responses/EventConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+                "502":
+                    $ref: "#/components/responses/GoogleCalendarUnavailable"
+    /events/{id}:
+        parameters:
+            - in: path
+              name: id
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: getCalendarEvent
+            summary: Read an event
+            responses:
+                "200":
+                    description: Event returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventReadSuccess"
+                            example:
+                                success: true
+                                event:
+                                    id: 550e8400-e29b-41d4-a716-446655440010
+                                    ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                    type: MEETING
+                                    title: Planning
+                                    description: Sprint planning
+                                    startsAt: 2026-10-26T08:00:00.000Z
+                                    endsAt: 2026-10-26T09:00:00.000Z
+                                    timeZone: Europe/Kyiv
+                                    googleEventId: 550e8400e29b41d4a716446655440010
+                                    createdAt: 2026-10-26T07:00:00.000Z
+                                    updatedAt: 2026-10-26T07:00:00.000Z
+                                    participants:
+                                        - employee:
+                                              id: 550e8400-e29b-41d4-a716-446655440002
+                                              fullName: Olena Kovalenko
+                                              imageId: null
+                                              position: HR
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        patch:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: updateCalendarEvent
+            summary: Update an owned event
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+                      format: uri
+                  example: http://localhost:3000
+                  description: Exact application origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically.
+            description:
+                Only the author can update, including participants. Requires at least one field.
+                participantIds replaces the full membership list. Checks the merged values against
+                the current schedule, excluding the event itself; ownerAccountId is immutable.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EventUpdateInput"
+                        example:
+                            title: Updated planning
+            responses:
+                "200":
+                    description: Event updated successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventWriteSuccess"
+                            example:
+                                success: true
+                                message: Event updated successfully.
+                                event:
+                                    id: 550e8400-e29b-41d4-a716-446655440010
+                                    ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                    type: MEETING
+                                    title: Planning
+                                    description: Sprint planning
+                                    startsAt: 2026-10-26T08:00:00.000Z
+                                    endsAt: 2026-10-26T09:00:00.000Z
+                                    timeZone: Europe/Kyiv
+                                    googleEventId: 550e8400e29b41d4a716446655440010
+                                    createdAt: 2026-10-26T07:00:00.000Z
+                                    updatedAt: 2026-10-26T07:00:00.000Z
+                                    participants:
+                                        - employee:
+                                              id: 550e8400-e29b-41d4-a716-446655440002
+                                              fullName: Olena Kovalenko
+                                              imageId: null
+                                              position: HR
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EventForbidden"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "409":
+                    $ref: "#/components/responses/EventConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+                "502":
+                    $ref: "#/components/responses/GoogleCalendarUnavailable"
+        delete:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: deleteCalendarEvent
+            summary: Delete an owned event with title confirmation
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+                      format: uri
+                  example: http://localhost:3000
+                  description: Exact application origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically.
+            description:
+                Checks ownership and exact current title in the same transaction; deletion cascades to
+                event participants only.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EventDeleteInput"
+                        example:
+                            confirmationTitle: Planning
+            responses:
+                "200":
+                    description: Event deleted successfully.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                            example:
+                                success: true
+                                message: Event deleted successfully.
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EventForbidden"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "409":
+                    $ref: "#/components/responses/EventConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+                "502":
+                    $ref: "#/components/responses/GoogleCalendarUnavailable"
+    /events/{id}/participants:
+        parameters:
+            - in: path
+              name: id
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        post:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: addEventParticipants
+            summary: Add participants to an owned event
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+                      format: uri
+                  example: http://localhost:3000
+                  description: Exact application origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically.
+            description:
+                Existing members are kept and repeated additions are idempotent. Final membership may
+                not exceed 200 employees. Rechecks schedule conflicts atomically.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EventParticipantsInput"
+                        example:
+                            participantIds:
+                                - 550e8400-e29b-41d4-a716-446655440002
+            responses:
+                "200":
+                    description: Event participants updated successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventWriteSuccess"
+                            example:
+                                success: true
+                                message: Event participants updated successfully.
+                                event:
+                                    id: 550e8400-e29b-41d4-a716-446655440010
+                                    ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                    type: MEETING
+                                    title: Planning
+                                    description: Sprint planning
+                                    startsAt: 2026-10-26T08:00:00.000Z
+                                    endsAt: 2026-10-26T09:00:00.000Z
+                                    timeZone: Europe/Kyiv
+                                    googleEventId: 550e8400e29b41d4a716446655440010
+                                    createdAt: 2026-10-26T07:00:00.000Z
+                                    updatedAt: 2026-10-26T07:00:00.000Z
+                                    participants:
+                                        - employee:
+                                              id: 550e8400-e29b-41d4-a716-446655440002
+                                              fullName: Olena Kovalenko
+                                              imageId: null
+                                              position: HR
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EventForbidden"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "409":
+                    $ref: "#/components/responses/EventConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+                "502":
+                    $ref: "#/components/responses/GoogleCalendarUnavailable"
+    /events/{id}/participants/{employeeId}:
+        parameters:
+            - in: path
+              name: id
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+            - in: path
+              name: employeeId
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        delete:
+            tags:
+                - Events
+            security:
+                - cookieAuth: []
+            operationId: removeEventParticipant
+            summary: Remove a participant from an owned event
+            parameters:
+                - in: header
+                  name: Origin
+                  required: true
+                  schema:
+                      type: string
+                      format: uri
+                  example: http://localhost:3000
+                  description: Exact application origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically.
+            description:
+                Rejects removing the last participant. Returns 404 for an employee not assigned to this
+                event.
+            responses:
+                "200":
+                    description: Event participants updated successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EventWriteSuccess"
+                            example:
+                                success: true
+                                message: Event participants updated successfully.
+                                event:
+                                    id: 550e8400-e29b-41d4-a716-446655440010
+                                    ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                                    type: MEETING
+                                    title: Planning
+                                    description: Sprint planning
+                                    startsAt: 2026-10-26T08:00:00.000Z
+                                    endsAt: 2026-10-26T09:00:00.000Z
+                                    timeZone: Europe/Kyiv
+                                    googleEventId: 550e8400e29b41d4a716446655440010
+                                    createdAt: 2026-10-26T07:00:00.000Z
+                                    updatedAt: 2026-10-26T07:00:00.000Z
+                                    participants:
+                                        - employee:
+                                              id: 550e8400-e29b-41d4-a716-446655440002
+                                              fullName: Olena Kovalenko
+                                              imageId: null
+                                              position: HR
+                "401":
+                    $ref: "#/components/responses/EventUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EventForbidden"
+                "404":
+                    $ref: "#/components/responses/EventNotFound"
+                "409":
+                    $ref: "#/components/responses/EventConflict"
+                "422":
+                    $ref: "#/components/responses/EventValidation"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+                "502":
+                    $ref: "#/components/responses/GoogleCalendarUnavailable"
+    /calendar:
+        get:
+            tags:
+                - Calendar
+            security:
+                - cookieAuth: []
+            servers:
+                - url: /
+            operationId: renderCalendarPage
+            summary: Render the calendar SSR template without frontend markup
+            description:
+                Renders the zero-byte pages/calendar.njk template. Locals contain currentDate, month,
+                timeZone, UTC range, events, eventTypes, employee picker data and css/js/activePage.
+                The response is HTML, NOT JSON. Month defaults to the current month in timeZone. Use
+                /api/events to fetch data from the client; GET /api/employees supplies the employee
+                picker. No-store; no frontend implementation.
+            parameters:
+                - in: query
+                  name: month
+                  schema:
+                      type: string
+                      pattern: ^\d{4}-(0[1-9]|1[0-2])$
+                  example: 2026-10
+                - in: query
+                  name: timeZone
+                  schema:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                      example: Europe/Kyiv
+                      description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
+                      default: UTC
+            responses:
+                "200":
+                    description: Empty HTML template rendered with calendar locals.
+                    content:
+                        text/html:
+                            schema:
+                                type: string
+                            example: ""
+                "401":
+                    description: Authentication required; ordinary SSR requests receive text/plain.
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                            example: Authentication is required.
+                "422":
+                    description: Invalid month or time zone; text/plain for SSR requests.
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                            example: Please correct the highlighted fields.
+                "500":
+                    description: Unexpected failure; text/plain for SSR requests.
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                            example: Internal server error.
+    /auth/login:
+        post:
+            tags:
+                - Auth
+            operationId: login
+            summary: Sign in
+            security: []
+            description:
+                Uses UserAccount only. Email is trimmed/lowercased; passwords are unchanged. Missing
+                accounts, wrong passwords, inactive accounts and accounts of a soft-deleted company
+                produce identical 401 responses. No public registration. Sets the authentication cookie at Path=/ only.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/LoginRequest"
+                        example:
+                            email: olena@example.com
+                            password: ExamplePassword123!
+            parameters:
+                - $ref: "#/components/parameters/AuthOrigin"
+            responses:
+                "200":
+                    description: Signed in successfully.
+                    headers:
+                        Set-Cookie:
+                            required: true
+                            description: One Path=/ cookie; Secure is omitted only for local HTTP development.
+                            schema:
+                                type: string
+                            example:
+                                crm_access_token=example-token-not-a-real-credential; Path=/; Max-Age=3600; HttpOnly;
+                                Secure; SameSite=Lax
+                        Cache-Control:
+                            $ref: "#/components/headers/NoStore"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AuthSuccess"
+                            example:
+                                success: true
+                                message: Signed in successfully.
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/LoginUnauthorized"
+                "403":
+                    $ref: "#/components/responses/Forbidden"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "429":
+                    $ref: "#/components/responses/TooManyAttempts"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /auth/logout:
+        post:
+            tags:
+                - Auth
+            operationId: logout
+            summary: Sign out
+            description:
+                After JWT verification, clears the authentication cookie at Path=/ only. No server-side
+                token revocation; a copied token remains usable until expiry. No body is needed;
+                parsed bodies are ignored. Without a cookie, repeated logout returns 401.
+            security:
+                - cookieAuth: []
+            parameters:
+                - $ref: "#/components/parameters/AuthOrigin"
+            responses:
+                "200":
+                    description: Signed out successfully.
+                    headers:
+                        Set-Cookie:
+                            required: true
+                            description: One Path=/ cookie; Secure is omitted only for local HTTP development.
+                            schema:
+                                type: string
+                            example:
+                                crm_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure;
+                                SameSite=Lax
+                        Cache-Control:
+                            $ref: "#/components/headers/NoStore"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AuthSuccess"
+                            example:
+                                success: true
+                                message: Signed out successfully.
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Missing, invalid or expired JWT; the Path=/ cookie is cleared.
+                    headers:
+                        Set-Cookie:
+                            required: true
+                            description: One Path=/ cookie; Secure is omitted only for local HTTP development.
+                            schema:
+                                type: string
+                            example:
+                                crm_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure;
+                                SameSite=Lax
+                        Cache-Control:
+                            $ref: "#/components/headers/NoStore"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                            examples:
+                                unauthorized:
+                                    value:
+                                        success: false
+                                        message: Authentication is required.
+                                        details: []
+                                expired:
+                                    value:
+                                        success: false
+                                        message: Your session is no longer valid. Please sign in again.
+                                        details: []
+                "403":
+                    $ref: "#/components/responses/Forbidden"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /employees:
+        get:
+            tags:
+                - Employees
+            operationId: getEmployees
+            summary: List employees
+            description: Available to every authenticated role.
+            security:
+                - cookieAuth: []
+            parameters:
+                - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+                - {
+                      in: query,
+                      name: limit,
+                      schema: { type: integer, minimum: 1, maximum: 100, default: 25 },
+                  }
+                - { in: query, name: position, schema: { type: string } }
+                - { in: query, name: teamId, schema: { type: string, format: uuid } }
+                - { in: query, name: projectId, schema: { type: string, format: uuid } }
+            responses:
+                "200":
+                    description: Employees returned.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - employees
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    page: { type: integer }
+                                    limit: { type: integer }
+                                    hasNext: { type: boolean }
+                                    employees:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Employee"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - Employees
+            operationId: createEmployee
+            summary: Create an employee
+            description: OWNER and RECRUITER create an employee and linked account. Email and password are required. The password is stored as a bcrypt hash. RECRUITER may assign every role except OWNER.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EmployeeInput"
+            responses:
+                "201":
+                    description: Employee and account created. Only the employee ID is returned.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                    - employee
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                                    employee:
+                                        type: object
+                                        required: [id]
+                                        properties:
+                                            id: { type: string, format: uuid }
+                "409":
+                    description: Email is unavailable.
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EmployeeForbidden"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /employees/{id}/photo:
+        parameters:
+            - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        get:
+            operationId: getEmployeePhoto
+            summary: Download a company employee photo
+            security: [{ cookieAuth: [] }]
+            responses:
+                "200": { description: Image bytes }
+                "404": { $ref: "#/components/responses/NotFound" }
+        put:
+            operationId: uploadEmployeePhoto
+            summary: Replace own profile photo (up to 5 MiB)
+            security: [{ cookieAuth: [] }]
+            requestBody:
+                required: true
+                content:
+                    image/jpeg: { schema: { type: string, format: binary } }
+                    image/png: { schema: { type: string, format: binary } }
+                    image/webp: { schema: { type: string, format: binary } }
+            responses:
+                "200": { description: Photo saved }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+    /employees/{id}/salary:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        patch:
+            tags:
+                - Employees
+            operationId: updateEmployeeSalary
+            summary: Update an employee salary
+            description: |
+                Available only to OWNER, HR, and the employee's direct MANAGER. The employee
+                themselves cannot update salary. A user without access receives the same 404
+                response as for a missing employee.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - salary
+                            properties:
+                                salary:
+                                    type: number
+                                    minimum: 0
+                                currency:
+                                    type: string
+                                    pattern: "^[A-Z]{3}$"
+                        example:
+                            salary: 4200.5
+                            currency: USD
+            responses:
+                "200":
+                    description: Salary updated.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EmployeeUpdateSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /employees/{id}:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            tags:
+                - Employees
+            operationId: getEmployee
+            summary: Get an employee
+            description: Available to every authenticated role.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Employee returned.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - employee
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    employee:
+                                        $ref: "#/components/schemas/Employee"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        patch:
+            tags:
+                - Employees
+            security:
+                - cookieAuth: []
+            operationId: updateEmployeeProfile
+            summary: Update an employee name or position
+            description: Available to OWNER, HR, and MANAGER accounts. A MANAGER may update only
+                their direct subordinates. Mutation Origin must match AUTH_ALLOWED_ORIGINS. Empty
+                position values clear that field.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/EmployeeUpdateInput"
+                        example:
+                            fullName: Alex Johnson
+                            position: HR Manager
+            responses:
+                "200":
+                    description: Employee profile updated.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/EmployeeUpdateSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EmployeeUpdateForbidden"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        delete:
+            tags:
+                - Employees
+            operationId: deleteEmployee
+            summary: Delete an employee
+            description: OWNER and HR may dismiss another employee and deactivate their account. For a manager, supply a replacement manager ID or explicitly choose null for hierarchy roots.
+            security:
+                - cookieAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                                replacementManagerId: { type: string, format: uuid, nullable: true }
+            responses:
+                "200":
+                    description: Employee deleted.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/EmployeeForbidden"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "422":
+                    description: Invalid UUID, self-dismissal, missing manager decision or hierarchy cycle.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                            examples:
+                                relatedRecord:
+                                    value:
+                                        success: false
+                                        message: Related record not found.
+                                        details: []
+                                invalidId:
+                                    value:
+                                        success: false
+                                        message: Please correct the highlighted fields.
+                                        details:
+                                            - field: id
+                                              message: Invalid UUID
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /projects:
+        get:
+            tags:
+                - Projects
+            operationId: getProjects
+            summary: List projects
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Projects returned.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, projects]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    projects:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/Project"
+                "401":
+                    $ref: "#/components/responses/ProjectsUnauthorized"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - Projects
+            operationId: createProject
+            summary: Create a project
+            description: Requires non-empty title and description. No role-based restrictions apply.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ProjectInput"
+            responses:
+                "201":
+                    description: Project created.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ProjectWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/ProjectsUnauthorized"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /projects/{id}:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            tags:
+                - Projects
+            operationId: getProject
+            summary: Get a project
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Project returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ProjectReadSuccess"
+                "401":
+                    $ref: "#/components/responses/ProjectsUnauthorized"
+                "404":
+                    $ref: "#/components/responses/ProjectNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        patch:
+            tags:
+                - Projects
+            operationId: updateProject
+            summary: Update a project
+            description: At least one non-empty title or description must be supplied.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ProjectUpdateInput"
+            responses:
+                "200":
+                    description: Project updated.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ProjectWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/ProjectsUnauthorized"
+                "404":
+                    $ref: "#/components/responses/ProjectNotFound"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        delete:
+            tags:
+                - Projects
+            operationId: deleteProject
+            summary: Delete a project
+            description: Checks exact project name confirmation in the same transaction before deleting.
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ProjectDeleteInput"
+            responses:
+                "200":
+                    description: Project deleted.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [success, message]
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum: [true]
+                                    message:
+                                        type: string
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/ProjectsUnauthorized"
+                "404":
+                    $ref: "#/components/responses/ProjectNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /hierarchy:
+        get:
+            tags:
+                - Hierarchy
+            operationId: getHierarchyRelationships
+            summary: List hierarchy relationships
+            description: Available to every authenticated role. Returns a flat list of relationships.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Hierarchy relationships returned.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - hierarchies
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    hierarchies:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/HierarchyRelationship"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        post:
+            tags:
+                - Hierarchy
+            operationId: createHierarchyRelationship
+            summary: Create a hierarchy relationship
+            description:
+                "Allowed roles: OWNER, RECRUITER, HR, MANAGER. employeeId is the manager; subordinateId
+                is the subordinate. Multiple managers are allowed. Rejects self-assignment,
+                duplicates and cycles. Checks and write share a Serializable transaction with up to
+                three P2034 attempts."
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/HierarchyCreateInput"
+            responses:
+                "201":
+                    description: Hierarchy relationship created.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/HierarchyWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/HierarchyNotFound"
+                "409":
+                    $ref: "#/components/responses/HierarchyConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /hierarchy/{id}:
+        parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                  type: string
+                  format: uuid
+        get:
+            tags:
+                - Hierarchy
+            operationId: getHierarchyRelationship
+            summary: Get a hierarchy relationship
+            description: Available to every authenticated role.
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Hierarchy relationship returned.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/HierarchyReadSuccess"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "404":
+                    $ref: "#/components/responses/HierarchyNotFound"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        patch:
+            tags:
+                - Hierarchy
+            operationId: updateHierarchyRelationship
+            summary: Update a hierarchy relationship
+            description:
+                "Allowed roles: OWNER, RECRUITER, HR, MANAGER. Both fields are optional; an empty
+                object is valid. Omitted values are preserved. The replaced relationship is excluded
+                during cycle detection. Checks and write share a Serializable transaction with up to
+                three P2034 attempts."
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/HierarchyUpdateInput"
+            responses:
+                "200":
+                    description: Hierarchy relationship updated.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/HierarchyWriteSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/HierarchyNotFound"
+                "409":
+                    $ref: "#/components/responses/HierarchyConflict"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+        delete:
+            tags:
+                - Hierarchy
+            operationId: deleteHierarchyRelationship
+            summary: Delete a hierarchy relationship
+            description:
+                "Allowed roles: OWNER, RECRUITER, HR, MANAGER. Deletes the relationship without
+                deleting employees."
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: Hierarchy relationship deleted.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - success
+                                    - message
+                                properties:
+                                    success:
+                                        type: boolean
+                                        enum:
+                                            - true
+                                    message:
+                                        type: string
+                "401":
+                    $ref: "#/components/responses/HierarchyUnauthorized"
+                "403":
+                    $ref: "#/components/responses/HierarchyForbidden"
+                "404":
+                    $ref: "#/components/responses/HierarchyNotFound"
+                "409":
+                    $ref: "#/components/responses/HierarchyConflict"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+    /profile:
+        patch:
+            tags:
+                - Profile
+            security:
+                - cookieAuth: []
+            operationId: updateOwnProfile
+            summary: Update the authenticated user's profile and contact details
+            description:
+                Only the profile belonging to the authenticated account is updated. Email changes
+                update the login email. Empty contact fields clear the saved value. Mutation Origin
+                must match AUTH_ALLOWED_ORIGINS.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ProfileUpdateInput"
+                        example:
+                            fullName: Alex Johnson
+                            email: alex.johnson@example.com
+                            phoneNumber: +380 00 000 00 00
+                            slack: alex_johnson
+                            telegram: "@alex_johnson"
+            responses:
+                "200":
+                    description: Profile updated successfully.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AuthSuccess"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/EmployeeUnauthorized"
+                "403":
+                    $ref: "#/components/responses/Forbidden"
+                "413":
+                    $ref: "#/components/responses/PayloadTooLarge"
+                "415":
+                    $ref: "#/components/responses/UnsupportedMediaType"
+                "422":
+                    $ref: "#/components/responses/ValidationError"
+                "500":
+                    $ref: "#/components/responses/InternalServerError"
+components:
+    parameters:
+        AuthOrigin:
+            in: header
+            name: Origin
+            required: true
+            description:
+                Exact origin from AUTH_ALLOWED_ORIGINS; browsers set this automatically. Missing or
+                disallowed values return 403.
+            schema:
+                type: string
+                format: uri
+            example: http://localhost:3000
+    headers:
+        NoStore:
+            required: true
+            description: Do not cache authentication responses.
+            schema:
+                type: string
+                enum: [no-store]
+            example: no-store
+    securitySchemes:
+        cookieAuth:
+            type: apiKey
+            in: cookie
+            name: crm_access_token
+            description:
+                "JWT in HttpOnly cookie only; never in JSON or Authorization. Path=/; SameSite=Lax;
+                host-only. Secure defaults to true and can be disabled only for local development.
+                Max-Age equals JWT_EXPIRES_IN (default 3600 seconds). JWT claims use UserAccount ID,
+                Prisma Role and the account's company ID. Auth POST requests require an exact allowed Origin; Referer is not
+                used. Use credentials: include / withCredentials: true. Deploy same-origin, or
+                explicitly configure credentialed CORS for separate origins."
+    schemas:
+        InAppNotification:
+            type: object
+            required:
+                - id
+                - title
+                - body
+                - targetPath
+                - createdAt
+                - readAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                title:
+                    type: string
+                body:
+                    type: string
+                targetPath:
+                    type: string
+                    nullable: true
+                createdAt:
+                    type: string
+                    format: date-time
+                readAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+        TeamSummary:
+            type: object
+            required:
+                - id
+                - name
+                - memberCount
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                memberCount:
+                    type: integer
+                    minimum: 0
+        TeamMemberSummary:
+            type: object
+            required:
+                - id
+                - name
+                - position
+                - photo
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                    nullable: true
+                position:
+                    type: string
+                    nullable: true
+                photo:
+                    type: string
+                    nullable: true
+        EventFields:
+            type: object
+            additionalProperties: false
+            properties:
+                type:
+                    type: string
+                    enum:
+                        - LEAVE
+                        - SICK_LEAVE
+                        - VACATION
+                        - TIME_OFF
+                        - MEETING
+                        - ROOM_BOOKING
+                title:
+                    type: string
+                    minLength: 1
+                    maxLength: 200
+                description:
+                    type: string
+                    maxLength: 4000
+                    description: May be empty; title/description are trimmed.
+                startsAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                endsAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                timeZone:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                    example: Europe/Kyiv
+                    description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
+                participantIds:
+                    type: array
+                    minItems: 1
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
+        EventCreateInput:
+            allOf:
+                - $ref: "#/components/schemas/EventFields"
+                - type: object
+                  required:
+                      - type
+                      - title
+                      - description
+                      - startsAt
+                      - endsAt
+                      - timeZone
+                      - participantIds
+        EventUpdateInput:
+            allOf:
+                - $ref: "#/components/schemas/EventFields"
+                - type: object
+                  minProperties: 1
+        EventDeleteInput:
+            type: object
+            additionalProperties: false
+            required:
+                - confirmationTitle
+            properties:
+                confirmationTitle:
+                    type: string
+                    minLength: 1
+                    maxLength: 200
+                    description: Exact current title, case-sensitive, not trimmed. Not a project name.
+        EventParticipantsInput:
+            type: object
+            additionalProperties: false
+            required:
+                - participantIds
+            properties:
+                participantIds:
+                    type: array
+                    minItems: 1
+                    maxItems: 200
+                    uniqueItems: true
+                    items:
+                        type: string
+                        format: uuid
+        EventPickerEmployee:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - fullName
+                - imageId
+                - position
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                fullName:
+                    type: string
+                    nullable: true
+                imageId:
+                    type: string
+                    nullable: true
+                position:
+                    type: string
+                    nullable: true
+        CalendarEvent:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - ownerAccountId
+                - type
+                - title
+                - description
+                - startsAt
+                - endsAt
+                - timeZone
+                - googleEventId
+                - createdAt
+                - updatedAt
+                - participants
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                ownerAccountId:
+                    type: string
+                    format: uuid
+                companyId:
+                    $ref: "#/components/schemas/TenantCompanyId"
+                type:
+                    type: string
+                    enum:
+                        - LEAVE
+                        - SICK_LEAVE
+                        - VACATION
+                        - TIME_OFF
+                        - MEETING
+                        - ROOM_BOOKING
+                title:
+                    type: string
+                    minLength: 1
+                    maxLength: 200
+                description:
+                    type: string
+                    maxLength: 4000
+                    description: May be empty; title/description are trimmed.
+                startsAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                endsAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                timeZone:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                    example: Europe/Kyiv
+                    description: IANA time zone identifier or UTC; fixed-offset zone identifiers are rejected.
+                googleEventId:
+                    type: string
+                    nullable: true
+                    maxLength: 1024
+                    example: 550e8400e29b41d4a716446655440010
+                    description:
+                        ID of the event in Google Calendar of the CRM account (the event UUID
+                        without dashes). Participants with an active account are invited by their
+                        login email and receive the event in their own Google Calendar. Null while
+                        the event has not been synchronized, e.g. it was created before the sync or
+                        while GOOGLE_CALENDAR_ENABLED=false; it is synchronized on the next change.
+                        Read-only; the database remains the source of truth.
+                createdAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                updatedAt:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 with Z or explicit offset, at most millisecond precision; responses use UTC.
+                participants:
+                    type: array
+                    minItems: 1
+                    maxItems: 200
+                    items:
+                        type: object
+                        additionalProperties: false
+                        required:
+                            - employee
+                        properties:
+                            employee:
+                                $ref: "#/components/schemas/EventPickerEmployee"
+            example:
+                id: 550e8400-e29b-41d4-a716-446655440010
+                ownerAccountId: 550e8400-e29b-41d4-a716-446655440001
+                type: MEETING
+                title: Planning
+                description: Sprint planning
+                startsAt: 2026-10-26T08:00:00.000Z
+                endsAt: 2026-10-26T09:00:00.000Z
+                timeZone: Europe/Kyiv
+                googleEventId: 550e8400e29b41d4a716446655440010
+                createdAt: 2026-10-26T07:00:00.000Z
+                updatedAt: 2026-10-26T07:00:00.000Z
+                participants:
+                    - employee:
+                          id: 550e8400-e29b-41d4-a716-446655440002
+                          fullName: Olena Kovalenko
+                          imageId: null
+                          position: HR
+        EventReadSuccess:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - event
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                event:
+                    $ref: "#/components/schemas/CalendarEvent"
+        EventWriteSuccess:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - message
+                - event
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                event:
+                    $ref: "#/components/schemas/CalendarEvent"
+                message:
+                    type: string
+        EventListSuccess:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - events
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                events:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/CalendarEvent"
+        AboutUsRecord:
+            type: object
+            required:
+                - id
+                - title
+                - description
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                    readOnly: true
+                companyId:
+                    $ref: "#/components/schemas/TenantCompanyId"
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        AboutUsInput:
+            type: object
+            additionalProperties: false
+            required:
+                - title
+                - description
+            properties:
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        AboutUsUpdateInput:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        AboutUsListSuccess:
+            type: object
+            required:
+                - success
+                - aboutUsRecords
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                aboutUsRecords:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/AboutUsRecord"
+        AboutUsReadSuccess:
+            type: object
+            required:
+                - success
+                - aboutUs
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                aboutUs:
+                    $ref: "#/components/schemas/AboutUsRecord"
+        AboutUsWriteSuccess:
+            allOf:
+                - $ref: "#/components/schemas/AboutUsReadSuccess"
+                - type: object
+                  required:
+                      - message
+                  properties:
+                      message:
+                          type: string
+        HierarchyRelationship:
+            type: object
+            required:
+                - id
+                - employeeId
+                - subordinateId
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                    readOnly: true
+                employeeId:
+                    type: string
+                    format: uuid
+                    description: Manager employee ID.
+                subordinateId:
+                    type: string
+                    format: uuid
+                    description: Subordinate employee ID.
+                companyId:
+                    $ref: "#/components/schemas/TenantCompanyId"
+        HierarchyCreateInput:
+            type: object
+            additionalProperties: false
+            required:
+                - employeeId
+                - subordinateId
+            properties:
+                employeeId:
+                    type: string
+                    format: uuid
+                    description: Manager employee ID.
+                subordinateId:
+                    type: string
+                    format: uuid
+                    description: Subordinate employee ID.
+        HierarchyUpdateInput:
+            type: object
+            additionalProperties: false
+            properties:
+                employeeId:
+                    type: string
+                    format: uuid
+                    description: Manager employee ID.
+                subordinateId:
+                    type: string
+                    format: uuid
+                    description: Subordinate employee ID.
+        HierarchyReadSuccess:
+            type: object
+            required:
+                - success
+                - hierarchy
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                hierarchy:
+                    $ref: "#/components/schemas/HierarchyRelationship"
+        HierarchyWriteSuccess:
+            allOf:
+                - $ref: "#/components/schemas/HierarchyReadSuccess"
+                - type: object
+                  required:
+                      - message
+                  properties:
+                      message:
+                          type: string
+        TenantCompanyId:
+            type: string
+            format: uuid
+            readOnly: true
+            description:
+                Company that owns the record. Always taken from the authenticated account's JWT;
+                clients cannot send it, and records of other companies respond as not found.
+        Project:
+            type: object
+            required: [id, title, description]
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                    readOnly: true
+                companyId:
+                    $ref: "#/components/schemas/TenantCompanyId"
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        ProjectInput:
+            type: object
+            additionalProperties: false
+            required: [title, description]
+            properties:
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        ProjectUpdateInput:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+                title:
+                    type: string
+                    minLength: 1
+                description:
+                    type: string
+                    minLength: 1
+        ProjectDeleteInput:
+            type: object
+            additionalProperties: false
+            required: [confirmName]
+            properties:
+                confirmName:
+                    type: string
+                    minLength: 1
+        ProjectReadSuccess:
+            type: object
+            required: [success, project]
+            properties:
+                success:
+                    type: boolean
+                    enum: [true]
+                project:
+                    $ref: "#/components/schemas/Project"
+        ProjectWriteSuccess:
+            allOf:
+                - $ref: "#/components/schemas/ProjectReadSuccess"
+                - type: object
+                  required: [message]
+                  properties:
+                      message:
+                          type: string
+        Employee:
+            type: object
+            required:
+                - id
+                - fullName
+                - imageId
+                - position
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                    readOnly: true
+                experience: { type: number, nullable: true }
+                certifications: { type: array, items: { type: string } }
+                salary: { type: number, nullable: true, description: Omitted unless authorized. }
+                currency: { type: string }
+                managers:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            manager:
+                                type: object
+                                properties:
+                                    id: { type: string, format: uuid }
+                                    fullName: { type: string, nullable: true }
+                memberships:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            project:
+                                type: object
+                                properties:
+                                    id: { type: string, format: uuid }
+                                    title: { type: string }
+                fullName:
+                    type: string
+                    nullable: true
+                imageId:
+                    type: string
+                    nullable: true
+                position:
+                    type: string
+                    nullable: true
+        EmployeeInput:
+            type: object
+            additionalProperties: false
+            required: [email, password]
+            properties:
+                email: { type: string, format: email }
+                password:
+                    type: string
+                    minLength: 1
+                    description: UTF-8 encoded password must not exceed 72 bytes.
+                role:
+                    { type: string, enum: [WORKER, MANAGER, HR, RECRUITER, OWNER], default: WORKER }
+                fullName: { type: string }
+                phoneNumber: { type: string }
+                position: { type: string }
+                salary: { type: number, minimum: 0 }
+                experience: { type: number, minimum: 0, maximum: 100 }
+                managerId: { type: string, format: uuid }
+        EmployeeUpdateInput:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+                managerId: { type: string, format: uuid, nullable: true }
+                experience: { type: number, minimum: 0, maximum: 100 }
+                certifications: { type: array, items: { type: string } }
+                projectIds: { type: array, items: { type: string, format: uuid } }
+                fullName:
+                    type: string
+                    minLength: 1
+                    maxLength: 150
+                position:
+                    type: string
+                    maxLength: 100
+                    description: Send an empty string to clear the position.
+        AuthSuccess:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - message
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                message:
+                    type: string
+        LoginRequest:
+            type: object
+            additionalProperties: false
+            required:
+                - email
+                - password
+            properties:
+                email:
+                    type: string
+                    format: email
+                    maxLength: 254
+                    description: Trim and lowercase.
+                password:
+                    type: string
+                    format: password
+                    writeOnly: true
+                    minLength: 1
+                    x-maxUtf8Bytes: 72
+                    description:
+                        At most 72 UTF-8 bytes, not 72 characters. Clients must check the encoded byte length;
+                        OpenAPI 3.0 maxLength cannot express this constraint. Do not trim or
+                        truncate.
+        ErrorDetail:
+            type: object
+            additionalProperties: false
+            required:
+                - field
+                - message
+            properties:
+                field:
+                    type: string
+                    minLength: 1
+                message:
+                    type: string
+                    minLength: 1
+        ErrorResponse:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - message
+                - details
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - false
+                message:
+                    type: string
+                    minLength: 1
+                details:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/ErrorDetail"
+                    description: Field errors; [] if absent. No credentials or technical details.
+        ProfileUpdateInput:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+                fullName:
+                    type: string
+                    minLength: 1
+                    maxLength: 150
+                email:
+                    type: string
+                    format: email
+                    maxLength: 254
+                    description: Trimmed and lowercased; this becomes the new login email.
+                phoneNumber:
+                    type: string
+                    maxLength: 30
+                    description: Send an empty string to clear the value.
+                slack:
+                    type: string
+                    maxLength: 100
+                    description: Send an empty string to clear the value.
+                telegram:
+                    type: string
+                    maxLength: 100
+                    description: Send an empty string to clear the value.
+                viber:
+                    type: string
+                    maxLength: 100
+                    description: Send an empty string to clear the value.
+                whatsapp:
+                    type: string
+                    maxLength: 30
+                    description: Send an empty string to clear the value.
+                discord:
+                    type: string
+                    maxLength: 100
+                    description: Send an empty string to clear the value.
+        EmployeeUpdateSuccess:
+            type: object
+            additionalProperties: false
+            required:
+                - success
+                - message
+            properties:
+                success:
+                    type: boolean
+                    enum:
+                        - true
+                message:
+                    type: string
+        Estimate:
+            type: object
+            required:
+                - id
+                - name
+                - description
+                - createdBy
+                - createdAt
+                - updatedAt
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                    maxLength: 100
+                description:
+                    type: string
+                    maxLength: 1000
+                time:
+                    type: number
+                    nullable: true
+                    description: In hours, must be greater than 0
+                payment:
+                    type: number
+                    nullable: true
+                    description: Must be greater than 0, up to 2 decimal places
+                createdBy:
+                    type: string
+                    format: uuid
+                companyId:
+                    $ref: "#/components/schemas/TenantCompanyId"
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+                deletedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+        EstimateCreateRequest:
+            type: object
+            additionalProperties: false
+            required:
+                - name
+                - description
+            properties:
+                name:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                description:
+                    type: string
+                    minLength: 1
+                    maxLength: 1000
+                time:
+                    type: number
+                    minimum: 0.0001
+                    nullable: true
+                payment:
+                    type: number
+                    minimum: 0.01
+                    nullable: true
+        EstimateUpdateRequest:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+                name:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                description:
+                    type: string
+                    minLength: 1
+                    maxLength: 1000
+                time:
+                    type: number
+                    minimum: 0.0001
+                    nullable: true
+                payment:
+                    type: number
+                    minimum: 0.01
+                    nullable: true
+        EstimatePaginationMeta:
+            type: object
+            required:
+                - totalCount
+                - page
+                - pageSize
+            properties:
+                totalCount:
+                    type: integer
+                page:
+                    type: integer
+                pageSize:
+                    type: integer
+    responses:
+        ProjectsUnauthorized:
+            description: Missing, invalid or expired authentication cookie.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        ProjectNotFound:
+            description: Project does not exist.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        EventUnauthorized:
+            description: Missing/invalid authentication; creating also requires an existing active account.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        unauthorized:
+                            value:
+                                success: false
+                                message: Authentication is required.
+                                details: []
+                        expired:
+                            value:
+                                success: false
+                                message: Your session is no longer valid. Please sign in again.
+                                details: []
+                        accountUnavailable:
+                            value:
+                                success: false
+                                message: An active account is required.
+                                details: []
+        EventForbidden:
+            description:
+                Only the owner may mutate an event, regardless of role. Mutation Origin must be in
+                AUTH_ALLOWED_ORIGINS.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        notOwner:
+                            value:
+                                success: false
+                                message: Only the event owner can modify this event.
+                                details: []
+                        origin:
+                            value:
+                                success: false
+                                message: You do not have permission to perform this action.
+                                details: []
+        EventNotFound:
+            description: Event, participant Employee, or event membership not found.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        event:
+                            value:
+                                success: false
+                                message: Event not found.
+                                details: []
+                        employee:
+                            value:
+                                success: false
+                                message: One or more participants do not exist.
+                                details: []
+                        membership:
+                            value:
+                                success: false
+                                message: Employee is not a participant of this event.
+                                details: []
+        EventConflict:
+            description:
+                Participant schedule overlap or exhausted serialization retries; no partial write is
+                committed.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        overlap:
+                            value:
+                                success: false
+                                message: One or more participants already have an event at this time.
+                                details: []
+                        concurrency:
+                            value:
+                                success: false
+                                message: The schedule changed concurrently. Please try again.
+                                details: []
+        EventValidation:
+            description:
+                422 for invalid fields/UUID/query, time range, participant count, or incorrect deletion
+                confirmation.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        fields:
+                            value:
+                                success: false
+                                message: Please correct the highlighted fields.
+                                details:
+                                    - field: timeZone
+                                      message: Enter a valid IANA time zone.
+                        pastEvent:
+                            value:
+                                success: false
+                                message: Past events cannot be changed or deleted.
+                                details: []
+                        pastDate:
+                            value:
+                                success: false
+                                message: Events cannot be created or moved to a date before today.
+                                details:
+                                    - field: startsAt
+                                      message: Events cannot be created or moved to a date before today.
+                        range:
+                            value:
+                                success: false
+                                message:
+                                    Event must start before it ends. Meetings and room bookings must stay within one local
+                                    day and cannot last a full day; absences may last up to 366 days.
+                                details:
+                                    - field: endsAt
+                                      message:
+                                          Event must start before it ends. Meetings and room bookings must stay within one
+                                          local day and cannot last a full day; absences may last up to 366 days.
+                        confirmation:
+                            value:
+                                success: false
+                                message: Enter the exact event title to confirm deletion.
+                                details:
+                                    - field: confirmationTitle
+                                      message: Enter the exact event title to confirm deletion.
+                        participantCount:
+                            value:
+                                success: false
+                                message: An event must have between 1 and 200 participants.
+                                details:
+                                    - field: participantIds
+                                      message: Choose between 1 and 200 employees.
+        AboutUsUnauthorized:
+            description: Missing, invalid or expired authentication cookie.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        AboutUsForbidden:
+            description: Only users with the OWNER role can modify About Us records.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        AboutUsNotFound:
+            description: About Us record does not exist.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        HierarchyUnauthorized:
+            description: Missing, invalid or expired authentication cookie.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        HierarchyForbidden:
+            description: The authenticated role cannot perform this operation.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        HierarchyNotFound:
+            description: The hierarchy relationship, manager or subordinate does not exist.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        HierarchyConflict:
+            description:
+                Duplicate relationship, self-assignment, hierarchy cycle or exhausted serialization
+                retries.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        BadRequest:
+            description:
+                Malformed JSON or a missing/non-object body for a validated endpoint. Standard
+                express.json() may turn a zero-byte JSON body into {}; validation then returns 422.
+                An empty Employee object is valid.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Invalid request.
+                        details: []
+        PayloadTooLarge:
+            description: JSON body exceeds the default express.json() limit of 100 KiB.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Invalid request.
+                        details: []
+        UnsupportedMediaType:
+            description: JSON parser rejected the charset or content encoding.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Invalid request.
+                        details: []
+        LoginUnauthorized:
+            description:
+                Wrong credentials, missing account, inactive account or soft-deleted company;
+                identical response.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Invalid email or password.
+                        details: []
+        Forbidden:
+            description: Origin is missing or not in the configured allowlist.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: You do not have permission to perform this action.
+                        details: []
+        ValidationError:
+            description:
+                Invalid fields, UUID or unknown properties; all validators forward parsed Zod data on
+                success. Auth {} reports missing fields. Employee {} is allowed.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Please correct the highlighted fields.
+                        details:
+                            - field: email
+                              message: Enter a valid email address.
+        TooManyAttempts:
+            description:
+                Five failed attempts per normalized email + IP in a sliding 5-minute window by default;
+                configurable. No waiting-time response metadata.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Too many attempts. Please try again later.
+                        details: []
+        GoogleCalendarUnavailable:
+            description:
+                The change could not be synchronized to Google Calendar (network failure, timeout,
+                revoked refresh token or Google error). The database change was rolled back;
+                upstream details are never exposed. Retry later.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Google Calendar is unavailable. Please try again later.
+                        details: []
+        InternalServerError:
+            description: Unexpected failure; no internal details are exposed.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Internal server error.
+                        details: []
+        NotFound:
+            description: Employee does not exist.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Employee not found
+                        details: []
+        EmployeeUnauthorized:
+            description: Missing, invalid or expired authentication cookie.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+        EmployeeForbidden:
+            description: The authenticated role cannot perform this employee operation.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: You do not have permission to perform this action.
+                        details: []
+        EmployeeUpdateForbidden:
+            description:
+                Origin is missing or not allowed, the role cannot update employees, or a MANAGER
+                targets an employee who is not their direct subordinate.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    examples:
+                        forbidden:
+                            value:
+                                success: false
+                                message: You do not have permission to perform this action.
+                                details: []
+                        notDirectManager:
+                            value:
+                                success: false
+                                message: You can only update your direct subordinates' data
+                                details: []
+        EstimateNotFound:
+            description: Estimate does not exist or has been deleted.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/ErrorResponse"
+                    example:
+                        success: false
+                        message: Estimate not found.
+                        details: []
