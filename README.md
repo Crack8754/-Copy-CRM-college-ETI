@@ -1,3 +1,4 @@
+<!-- CRM learning snapshot -->
 # CRM
 
 ## Календар і події (backend)
