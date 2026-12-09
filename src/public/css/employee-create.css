@@ -1,0 +1,161 @@
+body {
+    background: var(--color-canvas);
+}
+.employee-create-page {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 28px clamp(28px, 4vw, 64px);
+}
+.page-heading {
+    margin-bottom: 20px;
+}
+.page-heading h1 {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 20px;
+}
+.employee-create-page .page-heading h1 .heading-icon {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    margin: 0;
+    vertical-align: middle;
+}
+.page-heading p,
+.muted {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 11px;
+}
+.form-card {
+    width: min(100%, 960px);
+    max-width: 100%;
+    padding: 28px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: white;
+}
+.form-card h2 {
+    margin: 0;
+    color: var(--color-primary-700);
+    font-size: 16px;
+}
+#employee-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 20px;
+    margin-top: 24px;
+}
+#employee-form label {
+    display: grid;
+    gap: 6px;
+    color: var(--color-primary-700);
+    font-size: 12px;
+}
+#employee-form .field-title {
+    display: flex;
+    min-height: 18px;
+    align-items: center;
+    gap: 7px;
+}
+#employee-form .field-title svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    fill: none;
+    stroke: var(--color-primary-700);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+#employee-form .field-title > span {
+    color: var(--color-danger);
+}
+#employee-form input,
+#employee-form select {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 22px;
+    background: white;
+    color: var(--color-ink);
+    font-size: 12px;
+}
+#employee-form label small {
+    min-height: 16px;
+    color: var(--color-danger);
+    font-size: 10px;
+}
+#employee-form [aria-invalid="true"] {
+    border-color: var(--color-danger);
+}
+.full-width,
+.form-actions,
+.form-message {
+    grid-column: 1 / -1;
+}
+.form-actions {
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 10px;
+}
+.button {
+    min-width: 145px;
+    min-height: 42px;
+    border: 1px solid var(--color-primary);
+    border-radius: 24px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.button-primary {
+    background: var(--color-primary);
+    color: white;
+}
+.button-secondary {
+    background: white;
+    color: var(--color-primary);
+}
+.button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+.form-message {
+    margin: 0;
+    text-align: center;
+    color: var(--color-muted);
+    font-size: 11px;
+}
+@media (max-width: 900px) {
+    #employee-form {
+        grid-template-columns: 1fr;
+    }
+    .full-width,
+    .form-actions,
+    .form-message {
+        grid-column: auto;
+    }
+    .employee-create-page {
+        width: 100%;
+        padding: 20px 24px;
+    }
+    .form-card {
+        padding: 18px;
+    }
+}
+
+@media (max-width: 480px) {
+    .employee-create-page {
+        padding: 16px 12px;
+    }
+
+    .form-card {
+        padding: 16px 14px;
+    }
+}
