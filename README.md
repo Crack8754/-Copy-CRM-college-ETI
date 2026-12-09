@@ -320,3 +320,5 @@ GitHub Actions у `.github/workflows/ci.yml` перевіряє push і pull req
 Після оновлення PR через `GITHUB_TOKEN` GitHub може вимагати схвалення нового запуску Actions: у PR потрібно натиснути **Approve workflows to run**, якщо з'явиться відповідний банер. Див. [документацію GitHub](https://docs.github.com/en/actions/concepts/security/github_token).
 
 Use Node.js 24 for the lab exercises.
+
+Run the checks before opening a pull request.
