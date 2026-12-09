@@ -323,3 +323,5 @@ Use Node.js 24 for the lab exercises.
 
 Run the checks before opening a pull request.
 Lab setup is reproducible from the tracked sources.
+
+Git histories can diverge during collaboration.
